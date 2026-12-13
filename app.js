@@ -61,7 +61,7 @@ function zeichnen() {
   $('#zeitraum').textContent = K.zeitraum(von, bis);
   const n = K.tageZwischen(von, bis) + 1;
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('an', b.dataset.seite === ansicht.seite);
-  const r = K.rechnen(d, von, bis);
+  const r = K.listeRechnen(d, von, bis);
   const h = new Set(K.hakenZu(d, von, bis, false) || []);
   const offen = r.posten.filter(p => !p.Vorrat && !h.has(p.Schluessel)).length;
   const z = $('#offenZahl');
@@ -90,18 +90,21 @@ $('#zeitraum').addEventListener('click', zeitraumBlatt);
 // ---------------- Seite „Liste“ ----------------
 
 function seiteListe(r, h) {
-  if (!d.Gerichte.length && !d.Extras.length) return leerAnfang();
   const gruppen = K.gruppieren(d, r.posten, ansicht.vorrat);
   const alle = gruppen.reduce((n, g) => n + g.Posten.length, 0);
   const erledigt = gruppen.reduce((n, g) => n + g.Posten.filter(p => h.has(p.Schluessel)).length, 0);
   let html = '<div class="leiste"><h2>Einkaufsliste</h2><span class="info">' + alle + ' Artikel' + (erledigt ? ', ' + erledigt + ' erledigt' : '') + '</span>' +
     '<button class="knopf" data-aktion="teilen">Teilen</button></div>' +
-    '<div class="neu-artikel"><input class="feld" id="exName" placeholder="Weiteren Artikel hinzufügen …" list="namenListe" autocomplete="off" enterkeyhint="done">' +
-    '<input class="feld menge" id="exMenge" placeholder="Menge" autocomplete="off" enterkeyhint="done">' +
+    '<div class="neu-artikel"><input class="feld" id="exName" placeholder="Artikel hinzufügen, z. B. 2 l Milch" list="namenListe" autocomplete="off" enterkeyhint="done">' +
     '<button class="knopf haupt" data-aktion="extra" aria-label="Hinzufügen">+</button></div>' +
-    '<datalist id="namenListe">' + K.zutatennamen(d).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>';
+    '<datalist id="namenListe">' + vorschlagNamen(200).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>';
+  if (r.uebernommen)
+    html += '<div class="pc-hinweis">Enthält die Liste vom PC (übernommen ' + esc(standText(r.uebernommen.Stand)) + ')' +
+      ' · <button data-aktion="pcWeg">entfernen</button></div>';
   if (!alle) {
-    return html + '<div class="leer karte">Für ' + esc(K.zeitraum(von, bis)) + ' ist noch nichts geplant.<br>Trage im Plan Gerichte ein – ihre Zutaten erscheinen dann hier, nach Abteilungen sortiert.' +
+    if (!d.Gerichte.length) return html + leerAnfang();
+    return html + '<div class="leer karte">Für ' + esc(K.zeitraum(von, bis)) + ' ist noch nichts geplant.<br>Trage im Plan Gerichte ein, scanne den QR-Code ' +
+      'am PC (Einkaufsliste → „QR fürs Handy“) oder füge oben eigene Artikel hinzu.' +
       '<div class="knoepfe"><button class="knopf haupt" data-aktion="zumPlan">Zum Plan</button></div></div>';
   }
   for (const g of gruppen) {
@@ -112,38 +115,133 @@ function seiteListe(r, h) {
       (g.Vorrat ? 'nur kaufen, was fehlt · ' : '') + (offen === g.Posten.length ? offen : offen + ' von ' + g.Posten.length + ' offen') + '</span></h3>';
     for (const p of zeigen) {
       const ab = h.has(p.Schluessel);
-      const q = p.Extra ? (p.extra && p.extra.Immer ? 'jedes Mal' : 'weiterer Artikel') : p.QuellenText;
+      const q = p.vomPc ? (p.Extra ? 'weiterer Artikel · vom PC' : 'vom PC') : p.Extra ? (p.extra && p.extra.Immer ? 'jedes Mal' : 'selbst hinzugefügt') : p.QuellenText;
       html += '<div class="posten' + (ab ? ' ab' : '') + '" data-k="' + esc(p.Schluessel) + '"><span class="kasten">' + HAKEN_SVG + '</span>' +
         '<div class="txt"><div class="z1">' + (p.MengeText ? '<span class="menge">' + esc(p.MengeText) + '</span>' : '') +
         '<span class="name">' + esc(p.Name) + '</span></div><div class="quelle">' + esc(q) + '</div></div>' +
-        (p.Extra ? '<button class="mehr" data-extra="' + d.Extras.indexOf(p.extra) + '" aria-label="Artikel bearbeiten">⋯</button>' : '') + '</div>';
+        (p.Extra && !p.vomPc ? '<button class="mehr" data-extra="' + d.Extras.indexOf(p.extra) + '" aria-label="Artikel bearbeiten">⋯</button>' : '') + '</div>';
     }
     html += '</div>';
   }
   html += '<div class="ausgeblendet">' + (ansicht.erledigteAus && erledigt ? erledigt + ' erledigte ausgeblendet · ' : '') +
     '<button data-aktion="erledigte">' + (ansicht.erledigteAus ? 'Erledigte zeigen' : 'Erledigte ausblenden') + '</button>' +
     (erledigt ? ' · <button data-aktion="hakenWeg">Alle Haken entfernen</button>' : '') + '</div>';
+  html += '<button class="fab" data-aktion="artikelBlatt" aria-label="Artikel hinzufügen"><svg viewBox="0 0 20 20"><path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>';
   return html;
 }
 
 function leerAnfang() {
-  return '<div class="leer karte">Noch keine Gerichte auf diesem Handy.<br><br>Hol dir deine Gerichte und den Plan vom PC (Datei aus der Windows-App) ' +
-    'oder fang hier an – mit eigenen Gerichten oder zehn Beispielen zum Ausprobieren.' +
+  return '<div class="leer karte">Noch keine Gerichte auf diesem Handy.<br><br>Scanne am PC den QR-Code der Einkaufsliste („QR fürs Handy“), ' +
+    'hol dir alle Gerichte und den Plan als Datei vom PC oder fang hier an – mit eigenen Gerichten oder zehn Beispielen.' +
     '<div class="knoepfe"><button class="knopf haupt" data-aktion="import">Datei vom PC laden</button>' +
     '<button class="knopf" data-aktion="beispiele">Beispielgerichte</button><button class="knopf" data-aktion="neuesGericht">Gericht anlegen</button></div></div>';
 }
 
-function extraHinzufuegen() {
-  const n = ($('#exName').value || '').trim();
-  if (!n) { $('#exName').focus(); return; }
-  const x = { Name: n[0].toUpperCase() + n.slice(1), Menge: ($('#exMenge').value || '').trim(), Immer: false, Zeitraum: K.schluessel(von, bis) };
-  d.Extras.push(x);
-  K.artikelZu(d, x.Name);
+// Namen für Vorschläge: früher selbst hinzugefügte Artikel (häufigste zuerst), dann Zutaten, dann Grundbedarf
+const GRUNDBEDARF = ['Milch', 'Brot', 'Eier', 'Butter', 'Käse', 'Joghurt', 'Bananen', 'Äpfel', 'Tomaten', 'Gurke', 'Kaffee', 'Mineralwasser',
+  'Toilettenpapier', 'Küchenrolle', 'Spülmittel', 'Müllbeutel'];
+function vorschlagNamen(max, ohne) {
+  const zahl = new Map();
+  for (const x of d.Extras) { const k = K.stamm(x.Name); const e = zahl.get(k) || { n: x.Name, z: 0 }; e.z++; zahl.set(k, e); }
+  const liste = [...zahl.values()].sort((a, b) => b.z - a.z || a.n.localeCompare(b.n, 'de')).map(e => e.n);
+  const alle = liste.concat(GRUNDBEDARF, K.zutatennamen(d));
+  const gesehen = new Set(), erg = [];
+  for (const n of alle) {
+    const k = K.stamm(n);
+    if (gesehen.has(k) || (ohne && ohne.has(k))) continue;
+    gesehen.add(k);
+    erg.push(n);
+    if (erg.length >= max) break;
+  }
+  return erg;
+}
+
+// „2 l Milch“, „3 Äpfel“, „Salz und Pfeffer“ → weitere Artikel für diesen Zeitraum (gleicher Name: Menge aktualisieren)
+function artikelEintragen(text, immer) {
+  const teile = K.zeileLesen(text);
+  if (!teile.length) return [];
+  const namen = [];
+  for (const z of teile) {
+    const name = z.Name[0].toUpperCase() + z.Name.slice(1);
+    const menge = z.Menge > 0 ? K.zahl(z.Menge) + (z.Einheit ? ' ' + z.Einheit : '') : '';
+    const k = K.stamm(name);
+    let x = K.extrasZu(d, von, bis).find(e => K.stamm(e.Name) === k);
+    // Steht er schon auf der Liste (aus dem Plan oder vom PC) und keine eigene Menge: nur wieder offen machen
+    const vorhanden = !x && !menge && K.listeRechnen(d, von, bis).posten.find(p => !p.Extra && K.stamm(p.Name) === k);
+    if (vorhanden) {
+      const h = K.hakenZu(d, von, bis, false);
+      if (h) { const i = h.indexOf(vorhanden.Schluessel); if (i >= 0) h.splice(i, 1); }
+      namen.push(vorhanden.Name + ' (stand schon auf der Liste)');
+      continue;
+    }
+    if (x) { if (menge) x.Menge = menge; if (immer) x.Immer = true; }
+    else {
+      x = { Name: name, Menge: menge, Immer: !!immer, Zeitraum: K.schluessel(von, bis) };
+      d.Extras.push(x);
+    }
+    K.artikelZu(d, x.Name);
+    // war er schon abgehakt, wieder offen machen
+    const h = K.hakenZu(d, von, bis, false);
+    if (h) { const i = h.indexOf('x:' + k); if (i >= 0) h.splice(i, 1); }
+    namen.push((menge ? menge + ' ' : '') + name);
+  }
   speichern();
-  zeichnen();
-  meldung(x.Name + ' hinzugefügt');
+  return namen;
+}
+
+function extraHinzufuegen() {
   const f = $('#exName');
-  if (f) f.focus();
+  const t = (f.value || '').trim();
+  if (!t) { f.focus(); return; }
+  const n = artikelEintragen(t, false);
+  zeichnen();
+  meldung(n.length ? n.join(', ') + ' hinzugefügt' : 'Nichts erkannt');
+  const g = $('#exName');
+  if (g) g.focus();
+}
+
+// Blatt zum schnellen Hinzufügen: Eingabe mit Mengen, Vorschläge zum Antippen, bleibt für weitere Artikel offen
+function artikelBlatt() {
+  let neu = [];
+  const chips = () => {
+    const r = K.listeRechnen(d, von, bis);
+    const da = new Set(r.posten.filter(p => !(K.hakenZu(d, von, bis, false) || []).includes(p.Schluessel)).map(p => K.stamm(p.Name)));
+    return vorschlagNamen(18, da).map(n => '<button class="vchip" data-n="' + esc(n) + '">' + esc(n) + '</button>').join('');
+  };
+  blatt('Artikel hinzufügen',
+    '<div class="reihe"><input class="feld" id="an" placeholder="z. B. 2 l Milch, 500 g Hack, Brot" autocomplete="off" enterkeyhint="send">' +
+    '<button class="knopf haupt" data-b="add" style="flex:none">Hinzufügen</button></div>' +
+    '<div class="reihe" style="margin-top:12px"><button class="schalter" id="ai"></button><span>Jedes Mal (Grundbedarf)</span></div>' +
+    '<label class="beschr">Vorschläge – antippen zum Hinzufügen</label><div class="vchips" id="ac">' + chips() + '</div>' +
+    '<div class="hinweis" id="aneu" style="margin-top:10px"></div>',
+    '<button class="knopf haupt" data-b="fertig">Fertig</button>',
+    b => {
+      const feld = b.querySelector('#an'), schalter = b.querySelector('#ai');
+      const aktualisieren = n => {
+        if (!n.length) { meldung('Nichts erkannt'); return; }
+        neu = neu.concat(n);
+        b.querySelector('#aneu').textContent = 'Hinzugefügt: ' + neu.join(', ');
+        b.querySelector('#ac').innerHTML = chips();
+        zeichnen();
+      };
+      const add = () => {
+        const t = feld.value.trim();
+        if (!t) { feld.focus(); return; }
+        aktualisieren(artikelEintragen(t, schalter.classList.contains('an')));
+        feld.value = '';
+        feld.focus();
+      };
+      schalter.onclick = () => schalter.classList.toggle('an');
+      b.querySelector('[data-b=add]').onclick = add;
+      feld.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+      b.querySelector('#ac').onclick = e => {
+        const c = e.target.closest('[data-n]');
+        if (c) aktualisieren(artikelEintragen(c.dataset.n, schalter.classList.contains('an')));
+      };
+      b.querySelector('[data-b=fertig]').onclick = schliessen;
+      feld.focus();
+      setTimeout(() => feld.focus(), 50);
+    });
 }
 
 function extraBlatt(i) {
@@ -171,13 +269,48 @@ function extraBlatt(i) {
 }
 
 async function listeTeilen() {
-  const r = K.rechnen(d, von, bis);
+  const r = K.listeRechnen(d, von, bis);
   const text = K.alsText(von, bis, K.gruppieren(d, r.posten, ansicht.vorrat), new Set(K.hakenZu(d, von, bis, false) || []));
   try {
     if (navigator.share) { await navigator.share({ title: 'Einkaufsliste', text }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); meldung('Liste in die Zwischenablage kopiert'); }
   catch (e) { meldung('Teilen ist hier nicht möglich'); }
+}
+
+// ---------------- Liste vom PC (QR-Code / Link #l=…) ----------------
+
+async function linkEntpacken(b64) {
+  const s = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(s + '==='.slice((s.length + 3) % 4));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const strom = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(strom).text();
+}
+
+async function linkPruefen() {
+  const m = /^#l=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);   // beim Neuladen nicht noch einmal fragen
+  let liste = null;
+  try { liste = K.linkLesen(await linkEntpacken(m[1])); } catch (e) { console.error(e); }
+  if (!liste) { meldung('Der Link enthält keine lesbare Einkaufsliste'); return; }
+  const key = K.schluessel(liste.von, liste.bis);
+  const alt = (d.Uebernommen || []).find(x => x.Zeitraum === key);
+  const text = liste.posten.length + ' Artikel für ' + K.zeitraum(liste.von, liste.bis) + '.' +
+    (alt ? ' Die früher übernommene Liste für diesen Zeitraum wird ersetzt; Haken bleiben erhalten.' : '') +
+    ' Deine eigenen Gerichte und Artikel auf dem Handy bleiben unverändert.';
+  if (!await frage('Einkaufsliste vom PC', text, 'Übernehmen')) return;
+  d.Uebernommen = (d.Uebernommen || []).filter(x => x.Zeitraum !== key);
+  d.Uebernommen.push({ Zeitraum: key, Stand: jetztText(), Posten: liste.posten });
+  if (d.Uebernommen.length > 10) d.Uebernommen.splice(0, d.Uebernommen.length - 10);
+  speichern();
+  von = liste.von; bis = liste.bis;
+  ansicht.seite = 'liste';
+  zeichnen();
+  window.scrollTo(0, 0);
+  meldung('Liste übernommen – ' + liste.posten.length + ' Artikel');
 }
 
 // ---------------- Seite „Plan“ ----------------
@@ -580,6 +713,12 @@ $('#inhalt').addEventListener('click', async e => {
   switch (a.dataset.aktion) {
     case 'teilen': listeTeilen(); break;
     case 'extra': extraHinzufuegen(); break;
+    case 'artikelBlatt': artikelBlatt(); break;
+    case 'pcWeg':
+      if (await frage('Liste vom PC entfernen', 'Die vom PC übernommene Liste für diesen Zeitraum entfernen? Eigene Artikel bleiben.', 'Entfernen')) {
+        d.Uebernommen = (d.Uebernommen || []).filter(x => x.Zeitraum !== K.schluessel(von, bis)); speichern(); zeichnen();
+      }
+      break;
     case 'erledigte': ansicht.erledigteAus = !ansicht.erledigteAus; zeichnen(); break;
     case 'hakenWeg':
       if (await frage('Haken entfernen', 'Alle Haken dieser Einkaufsliste entfernen?', 'Entfernen')) { delete d.Haken[K.schluessel(von, bis)]; speichern(); zeichnen(); }
@@ -610,7 +749,7 @@ $('#inhalt').addEventListener('click', async e => {
 });
 
 $('#inhalt').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && (e.target.id === 'exName' || e.target.id === 'exMenge')) { e.preventDefault(); extraHinzufuegen(); }
+  if (e.key === 'Enter' && e.target.id === 'exName') { e.preventDefault(); extraHinzufuegen(); }
 });
 
 $('#inhalt').addEventListener('input', e => {
@@ -638,5 +777,7 @@ window.addEventListener('storage', e => { if (e.key === SPEICHER) { d = laden();
 
 zeichnen();
 if (ansicht.seite === 'plan') heuteZeigen();
+linkPruefen();
+window.addEventListener('hashchange', linkPruefen);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });

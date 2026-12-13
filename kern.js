@@ -326,7 +326,7 @@
   function leer() {
     return {
       Version: 1, Haushalt: 2, Wochenbeginn: 0, Mahlzeiten: ['Mittagessen', 'Abendessen'], Abteilungen: ABTEILUNGEN.slice(),
-      Gerichte: [], Plan: [], Artikel: [], Extras: [], Haken: {}, Stand: ''
+      Gerichte: [], Plan: [], Artikel: [], Extras: [], Haken: {}, Stand: '', Uebernommen: []
     };
   }
 
@@ -342,6 +342,7 @@
     if (!Array.isArray(d.Mahlzeiten) || d.Mahlzeiten.length === 0) d.Mahlzeiten = ['Mittagessen', 'Abendessen'];
     if (!Array.isArray(d.Abteilungen) || d.Abteilungen.length === 0) d.Abteilungen = ABTEILUNGEN.slice();
     for (const k of ['Gerichte', 'Plan', 'Artikel', 'Extras']) if (!Array.isArray(d[k])) d[k] = [];
+    if (!Array.isArray(d.Uebernommen)) d.Uebernommen = [];   // nur Handy: Listen vom PC (QR-Code)
     if (!d.Haken || typeof d.Haken !== 'object' || Array.isArray(d.Haken)) d.Haken = {};
     if (!(d.Haushalt > 0)) d.Haushalt = 2;
     if (!(d.Wochenbeginn >= 0 && d.Wochenbeginn <= 6)) d.Wochenbeginn = 0;
@@ -542,6 +543,45 @@
     return s;
   }
 
+  // ---------------- Liste vom PC (QR-Code) ----------------
+
+  // Textform aus HandyLink.Text (Windows): „EP1⇥von⇥bis“, „#Abteilung“ bzw. „#!Vorrat“, „[+]Menge⇥Name“
+  function linkLesen(text) {
+    const z = String(text || '').replace(/\r/g, '').split('\n');
+    const kopf = z[0].split('\t');
+    if (kopf[0] !== 'EP1') return null;
+    const von = ausIso(kopf[1]), bis = ausIso(kopf[2]);
+    if (!von || !bis || bis < von) return null;
+    let ab = '', vorrat = false;
+    const posten = [];
+    for (const l of z.slice(1)) {
+      if (!l) continue;
+      if (l[0] === '#') { vorrat = l[1] === '!'; ab = l.slice(vorrat ? 2 : 1); continue; }
+      let x = false, s = l;
+      if (s[0] === '+') { x = true; s = s.slice(1); }
+      const t = s.indexOf('\t');
+      const menge = t >= 0 ? s.slice(0, t).trim() : '', name = (t >= 0 ? s.slice(t + 1) : s).trim();
+      if (!name) continue;
+      posten.push({ S: (x ? 'x:' : '') + stamm(name), N: name, M: menge, A: vorrat ? '' : ab, V: vorrat, X: x });
+    }
+    return { von, bis, posten };
+  }
+
+  // Liste des Zeitraums: übernommene Liste vom PC + was das Handy selbst rechnet (Plan, eigene Artikel), ohne Doppelte
+  function listeRechnen(d, von, bis) {
+    const r = rechnen(d, von, bis);
+    const u = (d.Uebernommen || []).find(x => x.Zeitraum === schluessel(von, bis));
+    if (!u) return r;
+    const da = new Set(u.Posten.map(p => p.S));
+    const pc = u.Posten.map(p => {
+      let ab = p.A;
+      if (!ab || d.Abteilungen.indexOf(ab) < 0) ab = artikelZu(d, p.N).Abteilung;
+      return { Schluessel: p.S, Name: p.N, Abteilung: ab, Vorrat: !!p.V, Extra: !!p.X, OhneMenge: false, MengeText: p.M || '',
+               Quellen: [], QuellenText: 'vom PC', vomPc: true };
+    });
+    return { posten: pc.concat(r.posten.filter(p => !da.has(p.Schluessel))), gerichte: r.gerichte, uebernommen: u };
+  }
+
   // ---------------- Beispielgerichte (wie Programm.cs) ----------------
 
   const BEISPIEL = [
@@ -586,7 +626,7 @@
     zahl, lesen, tag, plus, iso, ausIso, tageZwischen, kurz, lang, zeitraum, wochentagNr, wocheVon, WOCHENTAGE,
     EINHEITEN, einheit, einheitNormal, ABTEILUNGEN, VORRAT_GRUPPE, stamm, raten, zeileLesen, textLesen, zutatText,
     neueId, leer, pruefen, rest, gerichtZu, artikelSuchen, artikelZu, eintraege, schluessel, hakenZu, extrasZu,
-    zutatennamen, verwendungen, umbenennen, rechnen, gruppieren, postenText, alsText, beispielAnlegen, farbe
+    zutatennamen, verwendungen, umbenennen, rechnen, listeRechnen, linkLesen, gruppieren, postenText, alsText, beispielAnlegen, farbe
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Kern;
   else global.Kern = Kern;

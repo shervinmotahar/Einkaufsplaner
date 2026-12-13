@@ -1,7 +1,7 @@
 // Einkaufsplaner – Offline-Betrieb. Mit Netz werden die Dateien immer frisch geholt (neue Versionen sind sofort da),
 // ohne Netz (oder nach 3 s ohne Antwort) kommen sie aus dem Zwischenspeicher – im Laden ist oft kein Empfang.
 // Nach Änderungen VERSION erhöhen.
-const VERSION = 'einkaufsplaner-1';
+const VERSION = 'einkaufsplaner-2';
 const FILES = ['./', 'index.html', 'app.js', 'kern.js', 'manifest.webmanifest',
                'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
 
